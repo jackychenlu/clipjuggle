@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Times the core in plain .NET. It is not a Unity measurement: Unity runs C# on Mono or IL2CPP, not on .NET 8. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Optimize>true</Optimize>
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(PackageRoot)Runtime\Core\**\*.cs" />
+    <Compile Include="Program.cs" />
+  </ItemGroup>
+</Project>

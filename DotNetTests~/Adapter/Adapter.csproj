@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The whole Runtime folder, exactly as Unity would compile it, against the stand-in instead of Unity. -->
+  <PropertyGroup>
+    <AssemblyName>ClipJuggle</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(PackageRoot)Runtime\**\*.cs" />
+    <ProjectReference Include="..\UnityStandIn\UnityStandIn.csproj" />
+  </ItemGroup>
+</Project>

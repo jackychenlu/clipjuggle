@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>UnityEngine</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="UnityStandIn.cs" />
+    <InternalsVisibleTo Include="AdapterTests" />
+  </ItemGroup>
+</Project>

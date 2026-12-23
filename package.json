@@ -1,0 +1,21 @@
+{
+  "name": "com.jackychenlu.clipjuggle",
+  "version": "0.1.0",
+  "displayName": "ClipJuggle",
+  "description": "Play, cross-fade and blend animation clips from C#, without an Animator Controller. Built on the Playables API. Not yet run in a Unity editor: see the README.",
+  "unity": "2021.3",
+  "license": "MIT",
+  "keywords": ["animation", "playables", "blend", "crossfade", "animator"],
+  "samples": [
+    {
+      "displayName": "Hero animation",
+      "description": "Idle, walk and run blended by speed, and an attack with a hit event.",
+      "path": "Samples~/Basic"
+    },
+    {
+      "displayName": "Performance",
+      "description": "Spawns many characters and logs how long stepping them takes.",
+      "path": "Samples~/Performance"
+    }
+  ]
+}

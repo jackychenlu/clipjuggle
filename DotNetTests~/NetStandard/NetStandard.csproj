@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Unity 2021.3 and later offer the .NET Standard 2.1 API, so the package must compile against it alone. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>ClipJuggle.NetStandardCheck</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(PackageRoot)Runtime\**\*.cs" />
+    <Compile Include="$(PackageRoot)Samples~\**\*.cs" />
+    <Compile Include="..\UnityStandIn\UnityStandIn.cs" />
+  </ItemGroup>
+</Project>

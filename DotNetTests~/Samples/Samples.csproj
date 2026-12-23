@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compiles the samples against the stand-in. Nothing here runs them. -->
+  <PropertyGroup>
+    <AssemblyName>ClipJuggle.Samples</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(PackageRoot)Samples~\**\*.cs" />
+    <ProjectReference Include="..\Adapter\Adapter.csproj" />
+    <ProjectReference Include="..\UnityStandIn\UnityStandIn.csproj" />
+  </ItemGroup>
+</Project>
