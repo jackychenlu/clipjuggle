@@ -34,12 +34,18 @@ namespace ClipJuggle.AdapterTests
         static IEnumerable<ClipState> Leaves(AnimState s) => s is ClipState c ? new[] { c } : ((BlendState)s).Children;
 
         // What the core says should be playing, against what the stand-in graph actually evaluated.
-        static void AssertGraphMatchesCore(ClipJuggler j, string where)
+        static void AssertGraphMatchesCore(ClipJuggler j, string where, bool evaluate = false)
         {
+            if (evaluate) j.Step(0f);
             var expected = new List<string>();
-            foreach (var s in j.Mixer.States)
-                foreach (var c in Leaves(s))
-                    expected.Add($"{((AnimationClip)c.Clip).name} t={c.Time:F6} w={(double)s.Weight * (s is BlendState ? c.Weight : 1f):F5}");
+            void Add(Mixer mixer, double layerWeight)
+            {
+                foreach (var s in mixer.States)
+                    foreach (var c in Leaves(s))
+                        expected.Add($"{((AnimationClip)c.Clip).name} t={c.Time:F6} w={layerWeight * s.Weight * (s is BlendState ? c.Weight : 1f):F5}");
+            }
+            Add(j.Mixer, 1);
+            foreach (var layer in j.Layers) Add(layer.Mixer, layer.Weight);
             var actual = j.Graph.sim.leaves.Select(l => $"{l.node.clip.name} t={l.node.time:F6} w={l.weight:F5}").ToList();
             expected.Sort(StringComparer.Ordinal);
             actual.Sort(StringComparer.Ordinal);
@@ -90,6 +96,121 @@ namespace ClipJuggle.AdapterTests
                 }
                 j.Step(rng.Next(15) == 0 ? 0f : (float)(rng.NextDouble() * 0.04));
                 AssertGraphMatchesCore(j, "frame " + frame);
+            }
+        }
+
+        [Test]
+        public void LayersFollowTheCoreThroughRandomPlay([Values(21, 22)] int seed)
+        {
+            var rng = new System.Random(seed);
+            var j = Spawn();
+            var walk = Clip("walk", 1f);
+            var reload = Clip("reload", 0.7f, loop: false);
+            var wave = Clip("wave", 0.9f);
+            var breathe = Clip("breathe", 3f);
+            j.Play(walk);
+            j.Step(0.1f);
+            var upper = j.AddLayer(new AvatarMask());
+            AssertGraphMatchesCore(j, "before the layer's first frame", evaluate: true);
+            JuggleLayer extra = null;
+            var aim = upper.CreateBlend1D((wave, 0f), (breathe, 1f));
+            upper.GetState(reload).Events.OnEnd = () => upper.Stop(0.2f);
+            for (int frame = 0; frame < 1500; frame++)
+            {
+                if (frame == 700)
+                {
+                    extra = j.AddLayer(additive: true);
+                    extra.FullWeight = 0.5f;
+                }
+                switch (rng.Next(12))
+                {
+                    case 0: j.Play(rng.Next(2) == 0 ? walk : reload, (float)rng.NextDouble() * 0.3f); break;
+                    case 1: upper.PlayFromStart(reload, rng.Next(2) * 0.15f); break;
+                    case 2: upper.Play(wave, (float)rng.NextDouble() * 0.3f); break;
+                    case 3: upper.Play(aim, 0.1f); break;
+                    case 4: aim.Parameter = (float)rng.NextDouble(); break;
+                    case 5: upper.Stop(rng.Next(2) * 0.2f); break;
+                    case 6: extra?.Play(breathe, 0.2f); break;
+                    case 7: extra?.Stop(0.3f); break;
+                }
+                j.Step((float)(rng.NextDouble() * 0.04));
+                AssertGraphMatchesCore(j, "frame " + frame);
+            }
+        }
+
+        [Test]
+        public void ALayerGetsItsMaskAndItsKind()
+        {
+            var j = Spawn();
+            j.Play(Clip("walk", 1f));
+            var baseOnly = j.Graph.sim.outputSource;
+            var mask = new AvatarMask();
+            var upper = j.AddLayer(mask);
+            var top = j.Graph.sim.outputSource;
+            Assert.AreNotSame(baseOnly, top);
+            Assert.AreSame(baseOnly, top.inputs[0], "the base mixer is moved, not rebuilt");
+            var breathing = j.AddLayer(additive: true);
+            Assert.AreEqual(3, top.inputs.Count);
+            Assert.AreSame(mask, top.masks[1]);
+            Assert.IsFalse(top.masks.ContainsKey(2), "no mask: Unity throws for null, so none is sent");
+            CollectionAssert.AreEquivalent(new[] { 2u }, top.additive);
+            CollectionAssert.AreEqual(new[] { upper, breathing }, j.Layers);
+            Assert.AreSame(mask, upper.Mask);
+            Assert.IsTrue(breathing.IsAdditive);
+        }
+
+        [Test]
+        public void TheSameClipPlaysOnTwoLayers()
+        {
+            var j = Spawn();
+            var wave = Clip("wave", 2f);
+            var below = j.Play(wave);
+            var upper = j.AddLayer();
+            j.Step(0.5f);
+            var above = upper.Play(wave);
+            Assert.AreNotSame(below, above);
+            Assert.Throws<ArgumentException>(() => j.Play(above), "a state stays on its layer");
+            j.Step(0.5f);
+            Assert.AreEqual(1.0, below.Time, 1e-6);
+            Assert.AreEqual(0.5, above.Time, 1e-6);
+            upper.Remove(above);
+            j.Step(0.1f);
+            AssertGraphMatchesCore(j, "after removing from the layer");
+            Assert.AreSame(below, j.GetState(wave));
+        }
+
+        [Test]
+        public void ACallbackMayAddALayer()
+        {
+            var j = Spawn();
+            var a = j.Play(Clip("a", 1f));
+            JuggleLayer added = null;
+            a.Events.Add(0.5, () => { added = j.AddLayer(); added.Play(Clip("b", 1f)); });
+            j.Step(0.6f);
+            Assert.AreEqual(0.0, added.Mixer.States[0].Time, "it starts next frame");
+            AssertGraphMatchesCore(j, "the frame it was added");
+            j.Step(0.1f);
+            AssertGraphMatchesCore(j, "the frame after");
+        }
+
+        [Test]
+        public void SteadyFramesWithLayersDoNotAllocate()
+        {
+            var j = Spawn();
+            j.Play(Clip("walk", 1f));
+            var upper = j.AddLayer(new AvatarMask());
+            var reload = upper.GetState(Clip("reload", 0.5f, loop: false));
+            reload.Events.OnEnd = () => upper.Stop(0.2f);
+            for (int i = 0; i < 350; i++) Frame(i);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 2000; i++) Frame(i);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.AreEqual(0, allocated);
+
+            void Frame(int i)
+            {
+                if (i % 70 == 0) upper.PlayFromStart(reload, 0.1f);
+                j.Step(0.016f);
             }
         }
 

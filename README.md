@@ -47,6 +47,9 @@ public class Hero : MonoBehaviour
 - **Blends.** `CreateBlend1D` mixes clips by one value, such as speed. `CreateBlend2D` places clips at points and mixes
   them by two values, such as a strafe set by move direction, using gradient band interpolation. Clips in a blend are
   kept in step (a run and a walk reach the same foot together); turn that off with `Synchronize = false`.
+- **Layers.** `AddLayer(upperBodyMask)` gives a layer that plays clips on top of everything else, only on the parts the
+  mask turns on: reload while running. An additive layer adds its clips to the pose below instead, such as breathing or
+  a recoil. The layer fades in with the first clip and out again with `Stop`, and has its own states, blends and events.
 - **Events in code.** `state.Events.Add(0.4, callback)` runs a callback at 40% of the clip, once per loop.
   `Events.OnEnd` runs at the end of each pass. Events fire in time order, also when one long frame passes several of
   them or several loops (up to 16). A state that is fading out stays quiet unless you set `FireWhileFadingOut`.
@@ -77,9 +80,21 @@ Animator doesn't need a controller. *This install path hasn't been tried in Unit
 | `juggler.Play(state, fade)` | Plays a blend or any other state. |
 | `juggler.Stop(fade)` | Fades everything out. The character then keeps the last pose it was given. |
 | `juggler.Remove(state)` | Removes a state and frees its playables. |
+| `juggler.AddLayer(mask, additive)` | Adds a layer on top. Both arguments are optional; without a mask it covers the whole body. |
+| `layer.Play`, `PlayFromStart`, `GetState`, `CreateBlend1D`, `CreateBlend2D`, `Remove` | The same calls as above, on that layer. |
+| `layer.Stop(fade)` | Fades the layer out so the ones below show again, then stops its states. |
+| `layer.FullWeight`, `layer.SetWeight(w)`, `layer.StartFade(w, seconds)` | How much the layer covers when it plays, and its weight by hand. |
 | `state.SetWeight(w)`, `state.StartFade(w, seconds)` | Sets one state's weight by hand, for mixing that Play doesn't cover. |
 | `juggler.ManualUpdate`, `juggler.Step(dt)` | Advance the animation yourself instead of every frame. |
 | `juggler.UnscaledTime` | Keep animating while `Time.timeScale` is 0. |
+
+```csharp
+var upper = anim.AddLayer(upperBodyMask);                       // an AvatarMask asset with only the upper body on
+upper.GetState(reload).Events.OnEnd = () => upper.Stop(0.2f);   // hands the arms back to the run
+upper.PlayFromStart(reload, 0.1f);
+```
+
+A layer stays until the component is destroyed. Additive clips need an additive reference pose in their import settings.
 
 A clip that doesn't loop holds its last frame at the end, and `IsFinished` turns true. Calling `Play` on it again
 leaves it there; use `PlayFromStart` to replay it.
@@ -87,8 +102,9 @@ leaves it there; use `PlayFromStart` to replay it.
 ## How it works
 
 `Runtime/Core` holds the mixer: states, weights, fades, blends and events, in plain C# with no Unity types, so it can
-be tested anywhere. `Runtime/Unity/ClipJuggler.cs` builds a PlayableGraph on the Animator (an output, a root mixer,
-one clip playable per clip and a nested mixer per blend), set to manual update. Each frame, early in LateUpdate, it
+be tested anywhere. `Runtime/Unity` builds a PlayableGraph on the Animator (an output, a root mixer,
+one clip playable per clip and a nested mixer per blend), set to manual update. The first `AddLayer` puts a layer mixer
+above the root mixer; without layers it isn't there. Each frame, early in LateUpdate, it
 updates the mixer, copies weights, speeds and any time jumps into the playables, and evaluates the graph. The core
 tells the component, for each clip, the time to set (only after a jump) and the speed for this frame, so that the
 playable's own time ends the frame where the core says it should. Jumps set the time twice, so a jump shouldn't
@@ -98,14 +114,16 @@ count as root motion. Unchanged weights and speeds aren't sent again.
 
 | Part | How it was checked | Result |
 |---|---|---|
-| Core: fades, blends, events, speed, seeking | 47 NUnit tests in .NET 8, including 15,000 random frames that check the times the core hands over | all pass |
-| `ClipJuggler.cs` | Compiled with C# 9 against a stand-in for Unity, then 13 tests drive it and compare the stand-in's graph (clips, times, weights) with the core over 6,000 random frames, and check removal, errors, clocks and allocations | all pass |
-| Unity API names and signatures | All 72 declarations the stand-in copies were found in Unity's C# reference source at 2021.3.58f1, 2022.3.76f1, 6000.0.87f1, 6000.3.31f1, 6000.7.1f1 and 7000.0.0b2 | all found |
+| Core: fades, blends, layers, events, speed, seeking | 56 NUnit tests in .NET 8, including 15,000 random frames that check the times the core hands over | all pass |
+| `Runtime/Unity` | Compiled with C# 9 against a stand-in for Unity, then 19 tests drive it and compare the stand-in's graph (clips, times, weights) with the core over 9,000 random frames, and check removal, errors, clocks and allocations | all pass |
+| Unity API names and signatures | All 80 declarations the stand-in copies were found in Unity's C# reference source at 2021.3.58f1, 2022.3.76f1, 6000.0.87f1, 6000.3.31f1, 6000.7.1f1 and 7000.0.0b2 | all found |
 | Samples | Compiled against the stand-in | compile |
 | .NET API level | `Runtime` and the samples compiled against .NET Standard 2.1, which Unity 2021.3 and later offer | compiles |
 | Speed | Core only, in .NET 8 on a cloud Linux machine: [Documentation~/benchmark.md](Documentation~/benchmark.md) | about 0.13 to 0.23 microseconds per character per frame, nothing allocated |
 
 The stand-in's behaviour (how time moves through the graph, how weights multiply) is this project's own simple model.
+For layers it only checks that each clip gets the right time and weight and each layer its mask and kind. It doesn't
+model one layer covering another.
 Passing against it shows that the component asks for the right things. It doesn't show what Unity does with them.
 
 **Never tried:**
@@ -114,6 +132,7 @@ Passing against it shows that the component asks for the right things. It doesn'
 - Any animation on screen. No person has watched a fade, a blend or an event happen.
 - The tests in `Tests/Editor` under Unity's Test Framework. They are the same files that ran in .NET.
 - Building a player, with Mono or IL2CPP, for any platform.
+- Layers, avatar masks and additive clips on a real character.
 - Root motion, humanoid clips, foot IK, and clips that carry their own Unity animation events.
 - How Unity's speed and time behave when they're set every frame from the outside, and how much Unity's own graph
   evaluation costs. The benchmark times the core in .NET 8, which is not Unity's runtime, so it isn't a Unity number.
@@ -122,7 +141,7 @@ Passing against it shows that the component asks for the right things. It doesn'
 
 ## Not in this version
 
-Layers and avatar masks, additive clips, IK, an inspector or editor tools, transition assets, using an existing
+Removing a layer or changing its mask, IK, an inspector or editor tools, transition assets, using an existing
 Animator Controller alongside, saving state between sessions, and Unity 7's new animation API (`Unity.Animations`).
 
 ## Compared with other options

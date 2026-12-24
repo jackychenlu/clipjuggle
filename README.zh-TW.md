@@ -44,6 +44,9 @@ public class Hero : MonoBehaviour
 - **混合。** `CreateBlend1D` 用一個數值（例如速度）混合片段。`CreateBlend2D` 把片段放在平面上的點，用兩個數值
   （例如移動方向）混合，算法是 gradient band interpolation。混合裡的片段會保持同步（走和跑同時踩到同一隻腳），
   `Synchronize = false` 可以關掉。
+- **圖層。** `AddLayer(upperBodyMask)` 會多一層，播在其他動畫上面，而且只影響 mask 開啟的部位，例如邊跑邊換彈。
+  additive 圖層則是把片段疊加到下面的姿勢上，例如呼吸或後座力。播第一個片段時整層淡入，`Stop` 時淡出；每層有自己的狀態、
+  混合和事件。
 - **程式裡的動畫事件。** `state.Events.Add(0.4, callback)` 在片段 40% 的地方呼叫，循環片段每圈一次。`Events.OnEnd`
   在每次播完時呼叫。事件照時間順序觸發，一個很長的幀跨過好幾個事件或好幾圈時也一樣（最多 16 圈）。正在淡出的狀態不觸發
   事件，除非設 `FireWhileFadingOut`。回呼裡可以播放或重播別的狀態，這時這個狀態這一幀剩下的事件就略過。
@@ -73,17 +76,29 @@ https://github.com/jackychenlu/clipjuggle.git
 | `juggler.Play(state, fade)` | 播放混合或任何狀態。 |
 | `juggler.Stop(fade)` | 全部淡出，角色停在最後收到的姿勢。 |
 | `juggler.Remove(state)` | 移除狀態並釋放它的 playable。 |
+| `juggler.AddLayer(mask, additive)` | 在上面加一層。兩個參數都可省略；沒有 mask 就蓋住全身。 |
+| `layer.Play`、`PlayFromStart`、`GetState`、`CreateBlend1D`、`CreateBlend2D`、`Remove` | 和上面一樣的呼叫，作用在那一層。 |
+| `layer.Stop(fade)` | 整層淡出，露出下面的動畫，然後停掉這層的狀態。 |
+| `layer.FullWeight`、`layer.SetWeight(w)`、`layer.StartFade(w, seconds)` | 播放時蓋住多少，以及手動設這層的權重。 |
 | `state.SetWeight(w)`、`state.StartFade(w, seconds)` | 手動設單一狀態的權重，處理 Play 管不到的混合。 |
 | `juggler.ManualUpdate`、`juggler.Step(dt)` | 自己推進動畫，不讓它每幀自動跑。 |
 | `juggler.UnscaledTime` | `Time.timeScale` 為 0 時照樣播。 |
+
+```csharp
+var upper = anim.AddLayer(upperBodyMask);                       // 只開上半身的 AvatarMask
+upper.GetState(reload).Events.OnEnd = () => upper.Stop(0.2f);   // 播完把手還給跑步動畫
+upper.PlayFromStart(reload, 0.1f);
+```
+
+圖層加了之後會留到元件被銷毀。additive 片段要在匯入設定裡指定 additive reference pose。
 
 不循環的片段播完會停在最後一格，`IsFinished` 變成 true。再呼叫 `Play` 會留在那裡；要重播請用 `PlayFromStart`。
 
 ## 運作方式
 
 `Runtime/Core` 是混合器：狀態、權重、淡入淡出、混合和事件，純 C#，沒有 Unity 型別，所以哪裡都能測。
-`Runtime/Unity/ClipJuggler.cs` 在 Animator 上建一個 PlayableGraph（一個 output、一個根 mixer、每個片段一個 clip
-playable、每個混合一個巢狀 mixer），設成手動更新。每幀在 LateUpdate 早期更新混合器，把權重、速度和時間跳躍寫進
+`Runtime/Unity` 在 Animator 上建一個 PlayableGraph（一個 output、一個根 mixer、每個片段一個 clip
+playable、每個混合一個巢狀 mixer），設成手動更新。第一次呼叫 `AddLayer` 才會在根 mixer 上面加一個圖層 mixer。每幀在 LateUpdate 早期更新混合器，把權重、速度和時間跳躍寫進
 playable，再 evaluate。核心會告訴元件每個片段要設的時間（只在跳躍後）和這一幀的速度，讓 playable 自己的時間在這幀
 結束時剛好等於核心算的時間。跳躍時會設兩次時間，這樣跳躍應該不會被算成根運動（root motion）。沒變的權重和速度不會再送一次。
 
@@ -91,14 +106,15 @@ playable，再 evaluate。核心會告訴元件每個片段要設的時間（只
 
 | 部分 | 怎麼檢查 | 結果 |
 |---|---|---|
-| 核心：淡入淡出、混合、事件、速度、跳時間 | .NET 8 上 47 個 NUnit 測試，含 15,000 個隨機幀，檢查核心交給元件的時間 | 全過 |
-| `ClipJuggler.cs` | 用 C# 9 對 Unity 替身編譯，再用 13 個測試操作它，在 6,000 個隨機幀裡比對替身的圖（片段、時間、權重）和核心，也檢查移除、錯誤、時鐘和記憶體配置 | 全過 |
-| Unity API 名稱和簽章 | 替身抄的 72 個宣告，在 Unity C# 參考原始碼的 2021.3.58f1、2022.3.76f1、6000.0.87f1、6000.3.31f1、6000.7.1f1、7000.0.0b2 都找到 | 全部找到 |
+| 核心：淡入淡出、混合、圖層、事件、速度、跳時間 | .NET 8 上 56 個 NUnit 測試，含 15,000 個隨機幀，檢查核心交給元件的時間 | 全過 |
+| `Runtime/Unity` | 用 C# 9 對 Unity 替身編譯，再用 19 個測試操作它，在 9,000 個隨機幀裡比對替身的圖（片段、時間、權重）和核心，也檢查移除、錯誤、時鐘和記憶體配置 | 全過 |
+| Unity API 名稱和簽章 | 替身抄的 80 個宣告，在 Unity C# 參考原始碼的 2021.3.58f1、2022.3.76f1、6000.0.87f1、6000.3.31f1、6000.7.1f1、7000.0.0b2 都找到 | 全部找到 |
 | 範例 | 對替身編譯 | 可編譯 |
 | .NET API 層級 | `Runtime` 和範例對 .NET Standard 2.1（Unity 2021.3 以上提供的）編譯 | 可編譯 |
 | 速度 | 只測核心，.NET 8，雲端 Linux 機器：[Documentation~/benchmark.md](Documentation~/benchmark.md) | 每個角色每幀約 0.13 到 0.23 微秒，沒有配置記憶體 |
 
-替身的行為（時間怎麼在圖裡前進、權重怎麼相乘）是這個專案自己寫的簡單模型。對它測試通過，代表元件向 Unity 要求的
+替身的行為（時間怎麼在圖裡前進、權重怎麼相乘）是這個專案自己寫的簡單模型。
+圖層只檢查每個片段拿到對的時間和權重、每層拿到對的 mask 和種類，沒有模擬上層蓋住下層的效果。對它測試通過，代表元件向 Unity 要求的
 東西是對的，不代表 Unity 實際會怎麼做。
 
 **從沒試過：**
@@ -107,6 +123,7 @@ playable，再 evaluate。核心會告訴元件每個片段要設的時間（只
 - 畫面上的任何動畫。沒有人看過淡入淡出、混合或事件實際發生。
 - 用 Unity Test Framework 跑 `Tests/Editor` 的測試。這些檔案和 .NET 上跑的是同一份。
 - 建置任何平台的執行檔（Mono 或 IL2CPP）。
+- 在真的角色上使用圖層、avatar mask 和 additive 片段。
 - 根運動、Humanoid 片段、腳部 IK，以及片段本身帶的 Unity 動畫事件。
 - 每幀從外面設速度和時間時 Unity 的實際行為，以及 Unity 自己 evaluate 圖的成本。效能測試是在 .NET 8 上量核心，不是
   Unity 的執行環境，所以不是 Unity 的數字。
@@ -115,7 +132,7 @@ playable，再 evaluate。核心會告訴元件每個片段要設的時間（只
 
 ## 這一版沒有的
 
-圖層和 avatar mask、additive 片段、IK、Inspector 或編輯器工具、轉場資產、和現有 Animator Controller 並用、
+移除圖層或更換它的 mask、IK、Inspector 或編輯器工具、轉場資產、和現有 Animator Controller 並用、
 存檔，以及 Unity 7 新的動畫 API（`Unity.Animations`）。
 
 ## 和其他選擇比較
