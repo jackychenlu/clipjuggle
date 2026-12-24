@@ -23,7 +23,9 @@ namespace ClipJuggle
         readonly List<double> before = new List<double>();
         readonly List<int> versions = new List<int>();
         IMixerHost host;
+        // True from this frame's advance until the host has copied it: a jump made meanwhile is already at its new time.
         internal bool advanced;
+        internal bool quiet; // set while the whole layer fades out
         bool updating;
         ExceptionDispatchInfo failure;
 
@@ -176,6 +178,7 @@ namespace ClipJuggle
             if (updating) throw new InvalidOperationException("Update can't be called from inside an event callback.");
             if (!(deltaTime >= 0f) || float.IsInfinity(deltaTime)) throw new ArgumentOutOfRangeException(nameof(deltaTime), "The frame time must be zero or more seconds.");
             updating = true;
+            advanced = false;
             failure = null;
             try
             {
@@ -216,7 +219,6 @@ namespace ClipJuggle
             }
             finally
             {
-                advanced = false;
                 updating = false;
             }
             var f = failure;
@@ -227,10 +229,11 @@ namespace ClipJuggle
         /// <summary>Hosts call this after copying the frame into the real graph, to clear the time jumps.</summary>
         public void AfterSync()
         {
+            advanced = false;
             foreach (var s in states) s.ClearJumps();
         }
 
-        internal bool CanFire(AnimState s) => !s.IsFadeCopy && (s.TargetWeight > 0f || s.Events.FireWhileFadingOut);
+        internal bool CanFire(AnimState s) => !s.IsFadeCopy && (s.TargetWeight > 0f && !quiet || s.Events.FireWhileFadingOut);
 
         internal void Invoke(Action callback)
         {

@@ -1,4 +1,4 @@
-// The Unity side of ClipJuggle: a component that turns the core Mixer into a PlayableGraph on the Animator.
+// The Unity side of ClipJuggle: a component that turns the core mixers into a PlayableGraph on the Animator.
 // This file has only been compiled against a stand-in for Unity's API, never in a Unity editor. See the README.
 using System;
 using System.Collections.Generic;
@@ -21,7 +21,7 @@ namespace ClipJuggle
     [RequireComponent(typeof(Animator))]
     [DefaultExecutionOrder(-10000)]
     [AddComponentMenu("Animation/Clip Juggler")]
-    public sealed class ClipJuggler : MonoBehaviour, IMixerHost
+    public sealed class ClipJuggler : MonoBehaviour
     {
         [SerializeField, Tooltip("Played when the component starts. Optional.")]
         AnimationClip startClip = null;
@@ -32,23 +32,13 @@ namespace ClipJuggle
         [SerializeField, Tooltip("Advance by calling Step yourself instead of every LateUpdate.")]
         bool manualUpdate;
 
-        // One slot per mixer state, at the same index as the state and as the root mixer's input port.
-        sealed class Slot
-        {
-            public Playable top;
-            public AnimationClipPlayable[] leaves;
-            public ClipState[] clips;
-            public float weight = -1f;
-            public float[] leafWeight;
-            public float[] leafSpeed;
-        }
-
-        readonly Mixer mixer = new Mixer();
-        readonly Dictionary<AnimationClip, ClipState> byClip = new Dictionary<AnimationClip, ClipState>();
-        readonly List<Slot> slots = new List<Slot>();
+        readonly List<JuggleLayer> layers = new List<JuggleLayer>();
+        Mixer mixer;
+        LayerGraph body;
         Animator animator;
         PlayableGraph graph;
-        AnimationMixerPlayable root;
+        AnimationPlayableOutput output;
+        AnimationLayerMixerPlayable layerMixer;
         bool built;
 
         /// <summary>The core mixer, for anything the shortcuts here don't cover.</summary>
@@ -86,12 +76,8 @@ namespace ClipJuggle
         /// <summary>The state for <paramref name="clip"/>, made the first time it is asked for.</summary>
         public ClipState GetState(AnimationClip clip)
         {
-            if (clip == null) throw new ArgumentNullException(nameof(clip));
             Build();
-            if (byClip.TryGetValue(clip, out var state) && state.Mixer == mixer) return state;
-            state = new ClipState(clip, clip.length, clip.isLooping);
-            byClip[clip] = state;
-            return mixer.Add(state);
+            return body.GetState(clip);
         }
 
         /// <summary>Fades to <paramref name="clip"/> over <paramref name="fadeDuration"/> seconds. Keeps its time if it is still visible.</summary>
@@ -109,44 +95,53 @@ namespace ClipJuggle
         /// <summary>A blend by one parameter, such as idle at 0, walk at 1.5 and run at 5 by speed. Play it like any state.</summary>
         public Blend1D CreateBlend1D(params (AnimationClip clip, float threshold)[] clips)
         {
-            if (clips == null) throw new ArgumentNullException(nameof(clips));
-            var states = new ClipState[clips.Length];
-            var thresholds = new float[clips.Length];
-            for (int i = 0; i < clips.Length; i++)
-            {
-                states[i] = NewChild(clips[i].clip);
-                thresholds[i] = clips[i].threshold;
-            }
-            return Mixer.Add(new Blend1D(states, thresholds));
+            Build();
+            return body.CreateBlend1D(clips);
         }
 
         /// <summary>A blend by two parameters, with each clip at a point, such as strafe clips placed by direction.</summary>
         public Blend2D CreateBlend2D(params (AnimationClip clip, Vector2 position)[] clips)
         {
-            if (clips == null) throw new ArgumentNullException(nameof(clips));
-            var states = new ClipState[clips.Length];
-            var xs = new float[clips.Length];
-            var ys = new float[clips.Length];
-            for (int i = 0; i < clips.Length; i++)
-            {
-                states[i] = NewChild(clips[i].clip);
-                xs[i] = clips[i].position.x;
-                ys[i] = clips[i].position.y;
-            }
-            return Mixer.Add(new Blend2D(states, xs, ys));
+            Build();
+            return body.CreateBlend2D(clips);
         }
 
-        static ClipState NewChild(AnimationClip clip)
+        /// <summary>The layers added with <see cref="AddLayer"/>, bottom to top. The base layer isn't in this list.</summary>
+        public IReadOnlyList<JuggleLayer> Layers => layers;
+
+        /// <summary>
+        /// Adds a layer on top of everything played so far. What plays on it replaces the pose below, only on the parts
+        /// <paramref name="mask"/> turns on, or everywhere without a mask. With <paramref name="additive"/> it is added to
+        /// the pose below instead; the clips then need an additive reference pose in their import settings.
+        /// A layer stays until this component is destroyed.
+        /// </summary>
+        public JuggleLayer AddLayer(AvatarMask mask = null, bool additive = false)
         {
-            if (clip == null) throw new ArgumentNullException(nameof(clip), "A blend can't hold a missing clip.");
-            return new ClipState(clip, clip.length, clip.isLooping);
+            Build();
+            int port = layers.Count + 1;
+            if (port == 1)
+            {
+                // Without layers the base mixer drives the output directly.
+                layerMixer = AnimationLayerMixerPlayable.Create(graph, 2);
+                output.SetSourcePlayable(layerMixer);
+                graph.Connect(body.Root, 0, layerMixer, 0);
+                layerMixer.SetInputWeight(0, 1f);
+            }
+            else layerMixer.SetInputCount(port + 1);
+            var layer = new JuggleLayer(graph, mask, additive);
+            graph.Connect(layer.Body.Root, 0, layerMixer, port);
+            layerMixer.SetInputWeight(port, 0f);
+            layerMixer.SetLayerAdditive((uint)port, additive);
+            if (mask != null) layerMixer.SetLayerMaskFromAvatarMask((uint)port, mask);
+            layers.Add(layer);
+            return layer;
         }
 
-        /// <summary>Removes a state and its playables.</summary>
+        /// <summary>Removes a state of the base layer and its playables.</summary>
         public void Remove(AnimState state)
         {
-            if (state is ClipState c && c.Clip is AnimationClip clip && byClip.TryGetValue(clip, out var known) && known == c) byClip.Remove(clip);
-            Mixer.Remove(state);
+            Build();
+            body.Remove(state);
         }
 
         void Awake() => Build();
@@ -158,10 +153,10 @@ namespace ClipJuggle
             animator = GetComponent<Animator>();
             graph = PlayableGraph.Create(name + " (ClipJuggle)");
             graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
-            var output = AnimationPlayableOutput.Create(graph, "ClipJuggle", animator);
-            root = AnimationMixerPlayable.Create(graph, 0);
-            output.SetSourcePlayable(root);
-            mixer.Host = this;
+            output = AnimationPlayableOutput.Create(graph, "ClipJuggle", animator);
+            mixer = new Mixer();
+            body = new LayerGraph(graph, mixer);
+            output.SetSourcePlayable(body.Root);
             if (startClip != null) Play(startClip);
         }
 
@@ -179,7 +174,6 @@ namespace ClipJuggle
         void OnDestroy()
         {
             if (graph.IsValid()) graph.Destroy();
-            slots.Clear();
         }
 
         void LateUpdate()
@@ -192,117 +186,29 @@ namespace ClipJuggle
         {
             Build();
             ExceptionDispatchInfo failure = null;
+            // A layer added by a callback starts next frame.
+            int count = layers.Count;
             try { mixer.Update(deltaTime); }
             catch (Exception e) { failure = ExceptionDispatchInfo.Capture(e); }
-            // Even when a callback threw, the frame is complete in the mixer, so the pose follows it.
-            Sync();
+            for (int i = 0; i < count; i++)
+            {
+                try { layers[i].Core.Update(deltaTime); }
+                catch (Exception e) { if (failure == null) failure = ExceptionDispatchInfo.Capture(e); }
+            }
+            // Even when a callback threw, the frame is complete in the mixers, so the pose follows them.
+            body.Sync();
+            for (int i = 0; i < layers.Count; i++)
+            {
+                var layer = layers[i];
+                layer.Body.Sync();
+                if (layer.sentWeight != layer.Weight)
+                {
+                    layer.sentWeight = layer.Weight;
+                    layerMixer.SetInputWeight(i + 1, layer.Weight);
+                }
+            }
             graph.Evaluate(deltaTime);
             failure?.Throw();
-        }
-
-        void Sync()
-        {
-            var states = mixer.States;
-            for (int i = 0; i < slots.Count; i++)
-            {
-                var slot = slots[i];
-                var s = states[i];
-                if (slot.weight != s.Weight)
-                {
-                    slot.weight = s.Weight;
-                    root.SetInputWeight(i, s.Weight);
-                }
-                bool blend = s is BlendState;
-                for (int j = 0; j < slot.leaves.Length; j++)
-                {
-                    var c = slot.clips[j];
-                    var leaf = slot.leaves[j];
-                    if (blend && slot.leafWeight[j] != c.Weight)
-                    {
-                        slot.leafWeight[j] = c.Weight;
-                        slot.top.SetInputWeight(j, c.Weight);
-                    }
-                    if (c.TimeJumped)
-                    {
-                        // Setting the time twice also moves the previous time, so the jump adds no root motion.
-                        leaf.SetTime(c.SyncTime);
-                        leaf.SetTime(c.SyncTime);
-                    }
-                    if (slot.leafSpeed[j] != c.FrameSpeed)
-                    {
-                        slot.leafSpeed[j] = c.FrameSpeed;
-                        leaf.SetSpeed(c.FrameSpeed);
-                    }
-                }
-            }
-            mixer.AfterSync();
-        }
-
-        void IMixerHost.StateAdded(AnimState state)
-        {
-            var slot = new Slot();
-            if (state is ClipState clip)
-            {
-                var p = AnimationClipPlayable.Create(graph, (AnimationClip)clip.Clip);
-                slot.top = p;
-                slot.leaves = new[] { p };
-                slot.clips = new[] { clip };
-            }
-            else if (state is BlendState blend)
-            {
-                var children = blend.Children;
-                var m = AnimationMixerPlayable.Create(graph, children.Count);
-                slot.top = m;
-                slot.leaves = new AnimationClipPlayable[children.Count];
-                slot.clips = new ClipState[children.Count];
-                for (int j = 0; j < children.Count; j++)
-                {
-                    var p = AnimationClipPlayable.Create(graph, (AnimationClip)children[j].Clip);
-                    graph.Connect(p, 0, m, j);
-                    slot.leaves[j] = p;
-                    slot.clips[j] = children[j];
-                }
-            }
-            else throw new NotSupportedException("ClipJuggler can only play ClipState and BlendState.");
-
-            slot.leafWeight = new float[slot.leaves.Length];
-            slot.leafSpeed = new float[slot.leaves.Length];
-            for (int j = 0; j < slot.leaves.Length; j++)
-            {
-                slot.leafWeight[j] = -1f;
-                slot.leafSpeed[j] = float.NaN;
-                var c = slot.clips[j];
-                slot.leaves[j].SetTime(c.Time);
-                slot.leaves[j].SetTime(c.Time);
-                slot.leaves[j].SetSpeed(0);
-                slot.leafSpeed[j] = 0f;
-            }
-
-            int index = state.Index;
-            if (root.GetInputCount() < index + 1) root.SetInputCount(index + 1);
-            graph.Connect(slot.top, 0, root, index);
-            root.SetInputWeight(index, state.Weight);
-            slot.weight = state.Weight;
-            slots.Add(slot);
-        }
-
-        void IMixerHost.StateRemoved(AnimState state, int oldIndex, AnimState moved)
-        {
-            var slot = slots[oldIndex];
-            root.DisconnectInput(oldIndex);
-            graph.DestroySubgraph(slot.top);
-            int last = slots.Count - 1;
-            if (moved != null)
-            {
-                var movedSlot = slots[last];
-                root.DisconnectInput(last);
-                graph.Connect(movedSlot.top, 0, root, oldIndex);
-                root.SetInputWeight(oldIndex, moved.Weight);
-                movedSlot.weight = moved.Weight;
-                slots[oldIndex] = movedSlot;
-            }
-            slots.RemoveAt(last);
-            root.SetInputCount(slots.Count);
         }
     }
 }

@@ -36,6 +36,7 @@ namespace UnityEngine
     public class Behaviour : Component { } // ref: public class Behaviour : Component
     public class MonoBehaviour : Behaviour { } // ref: public class MonoBehaviour : Behaviour
     public partial class Animator : Behaviour { } // ref: public partial class Animator : Behaviour
+    public sealed partial class AvatarMask : Object { } // ref: public sealed partial class AvatarMask : Object
     public partial class Motion : Object { } // ref: public partial class Motion : Object
 
     public sealed class AnimationClip : Motion // ref: public sealed class AnimationClip : Motion
@@ -102,6 +103,8 @@ namespace UnityEngine.Playables
         internal double time, previousTime, speed = 1;
         internal int setTimeCalls, setSpeedCalls, setWeightCalls;
         internal bool destroyed;
+        internal readonly Dictionary<uint, AvatarMask> masks = new Dictionary<uint, AvatarMask>();
+        internal readonly HashSet<uint> additive = new HashSet<uint>();
         internal Node(Sim sim, int id, AnimationClip clip) { this.sim = sim; this.id = id; this.clip = clip; }
         internal void Check() { if (destroyed) throw new InvalidOperationException("The playable was destroyed."); }
     }
@@ -277,6 +280,35 @@ namespace UnityEngine.Animations
         public PlayableHandle GetHandle() => handle; // ref: public PlayableHandle GetHandle()
         public static implicit operator Playable(AnimationMixerPlayable playable) => new Playable { handle = playable.handle }; // ref: public static implicit operator Playable(AnimationMixerPlayable playable)
         public bool Equals(AnimationMixerPlayable other) => handle.node == other.handle.node; // ref: public bool Equals(AnimationMixerPlayable other)
+    }
+
+    // The model multiplies weights only: it doesn't know that a layer covers the ones below it, or what a mask does.
+    public struct AnimationLayerMixerPlayable : IPlayable, IEquatable<AnimationLayerMixerPlayable> // ref: public struct AnimationLayerMixerPlayable : IPlayable, IEquatable<AnimationLayerMixerPlayable>
+    {
+        internal PlayableHandle handle;
+        public static AnimationLayerMixerPlayable Create(PlayableGraph graph, int inputCount = 0) // ref: public static AnimationLayerMixerPlayable Create(PlayableGraph graph, int inputCount = 0)
+        {
+            var p = new AnimationLayerMixerPlayable { handle = new PlayableHandle { node = graph.sim.NewNode(null) } };
+            p.SetInputCount(inputCount);
+            return p;
+        }
+        public PlayableHandle GetHandle() => handle; // ref: public PlayableHandle GetHandle()
+        public static implicit operator Playable(AnimationLayerMixerPlayable playable) => new Playable { handle = playable.handle }; // ref: public static implicit operator Playable(AnimationLayerMixerPlayable playable)
+        public bool Equals(AnimationLayerMixerPlayable other) => handle.node == other.handle.node; // ref: public bool Equals(AnimationLayerMixerPlayable other)
+
+        public void SetLayerAdditive(uint layerIndex, bool value) // ref: public void SetLayerAdditive(uint layerIndex, bool value)
+        {
+            Check(layerIndex);
+            if (value) handle.node.additive.Add(layerIndex); else handle.node.additive.Remove(layerIndex);
+        }
+
+        public void SetLayerMaskFromAvatarMask(uint layerIndex, AvatarMask mask) // ref: public void SetLayerMaskFromAvatarMask(uint layerIndex, AvatarMask mask)
+        {
+            Check(layerIndex);
+            handle.node.masks[layerIndex] = mask ?? throw new ArgumentNullException(nameof(mask));
+        }
+
+        void Check(uint layerIndex) { if (layerIndex >= handle.node.inputs.Count) throw new ArgumentOutOfRangeException(nameof(layerIndex)); }
     }
 
     public struct AnimationClipPlayable : IPlayable, IEquatable<AnimationClipPlayable> // ref: public struct AnimationClipPlayable : IPlayable, IEquatable<AnimationClipPlayable>
