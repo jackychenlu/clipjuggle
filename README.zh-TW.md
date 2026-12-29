@@ -1,12 +1,36 @@
-# ClipJuggle
+<div align="center">
 
-用幾行 C# 在 Unity 角色上播放、淡入淡出、混合動畫片段，不需要 Animator Controller。免費開源（MIT）。
+<h1>ClipJuggle 🤹</h1>
 
-[English](README.md)
+<p align="center">
+  <img src="https://img.shields.io/badge/unity-2021.3%2B-222c37?style=for-the-badge" alt="unity: 2021.3+">
+  <img src="https://img.shields.io/badge/%E5%9C%A8%20Unity%20%E8%A3%A1%E8%A9%A6%E9%81%8E-%E9%82%84%E6%B2%92%E6%9C%89-b3261e?style=for-the-badge" alt="在 Unity 裡試過: 還沒有">
+  <img src="https://img.shields.io/badge/%E6%AF%8F%E5%B9%80%E7%94%A2%E7%94%9F%E7%9A%84%E5%9E%83%E5%9C%BE-.NET%20%E6%B8%AC%E8%A9%A6%E6%98%AF%200-2c7a4b?style=for-the-badge" alt="每幀產生的垃圾: .NET 測試是 0">
+  <img src="https://img.shields.io/badge/%E6%8E%88%E6%AC%8A-MIT-30363d?style=for-the-badge" alt="授權: MIT">
+</p>
 
-> **這個套件從沒在 Unity 裡開過。** 寫的時候沒有 Unity 編輯器。C# 是對一份 Unity API 的小型替身編譯，測試在一般
-> .NET 上跑。還沒有人看過它讓角色動起來、沒匯入過任何專案、也沒建置過任何遊戲執行檔。
-> 下面[檢查過什麼](#檢查過什麼)一節寫清楚哪些試過、哪些沒有。如果你在 Unity 試了，不管結果好壞，開個 issue 說一聲會很有幫助。
+<h3><a href="README.md">English</a> | 繁體中文</h3>
+
+用<b>幾行 C#</b> 在 Unity 角色上播放、淡入淡出、混合動畫片段，<br>
+不需要 Animator Controller。
+
+</div>
+
+```mermaid
+flowchart LR
+    I["待機"] --> M["依速度混合<br>待機、走、跑"]
+    W["走"] --> M
+    R["跑"] --> M
+    M --> F{"淡入淡出<br>0.25 秒"}
+    A["攻擊"] --> F
+    F --> B["全身"]
+    L["換彈"] --> U["上半身圖層<br>加上 mask"]
+    B --> P["這一幀的姿勢"]
+    U --> P
+```
+
+> [!WARNING]
+> **這個套件從沒在 Unity 裡開過。** 寫的時候沒有 Unity 編輯器。C# 是對一份 Unity API 的小型替身編譯，測試在一般 .NET 上跑。還沒有人看過它讓角色動起來、沒匯入過任何專案、也沒建置過任何遊戲執行檔，所以這裡也沒有角色動起來的畫面。下面[檢查過什麼](#檢查過什麼-)一節寫清楚哪些試過、哪些沒有。如果你在 Unity 試了，不管結果好壞，開個 issue 說一聲會很有幫助。
 
 ```csharp
 using ClipJuggle;
@@ -36,7 +60,17 @@ public class Hero : MonoBehaviour
 }
 ```
 
-## 功能
+## 功能特色 🎯
+
+- [x] **播放和淡入淡出**一次呼叫就好，中途打斷也沒關係
+- [x] **重播不跳動**，適合連續攻擊
+- [x] **混合**：用一個數值（速度）或兩個數值（方向），片段保持同步
+- [x] **圖層**：加上 mask 可以邊跑邊換彈，也可以用疊加的方式
+- [x] **程式裡的動畫事件**，片段的任何位置和結尾都可以
+- [x] **速度、倒放、跳到某個時間**，每個狀態都能設
+- [x] **每幀不產生垃圾**（.NET 測試的結果）
+
+細節：
 
 - **播放和淡入淡出。** `Play(clip, 0.25f)` 用 0.25 秒把這個片段淡入、其他片段淡出。所有淡入淡出同時結束，權重加起來
   一直不變，中途打斷也一樣。
@@ -53,7 +87,15 @@ public class Hero : MonoBehaviour
 - **速度、倒放、跳到某個時間。** 任何狀態都可以設 `Speed`（負數倒放）、`Time`、`NormalizedTime`。
 - **每幀不產生垃圾。** 暖機後每幀配置 0 位元組（.NET 測試的結果，見下面）。
 
-## 安裝
+## 環境需求 📦
+
+| 需要 | 用途 |
+| :-- | :-- |
+| Unity 2021.3 以上 | 使用這個套件 |
+| 有 **Animator** 的角色 | 播放片段，不需要 controller |
+| .NET 8 SDK 和 Node 20 以上 | 只有不用 Unity 執行檢查時才需要 |
+
+## 安裝 🚀
 
 在 Package Manager 選 **Add package from git URL**，輸入：
 
@@ -61,10 +103,11 @@ public class Hero : MonoBehaviour
 https://github.com/jackychenlu/clipjuggle.git
 ```
 
-需要 Unity 2021.3 以上。然後在角色的 **Animator** 旁邊加一個 **Clip Juggler** 元件。Animator 不需要 controller。
-*這個安裝方式還沒在 Unity 裡試過。*
+然後在角色的 **Animator** 旁邊加一個 **Clip Juggler** 元件。*這個安裝方式還沒在 Unity 裡試過。*
 
-## 用法
+套件附了 **Basic** 和 **Performance** 兩個範例。
+
+## 用法 🎮
 
 | 呼叫 | 作用 |
 |---|---|
@@ -94,7 +137,15 @@ upper.PlayFromStart(reload, 0.1f);
 
 不循環的片段播完會停在最後一格，`IsFinished` 變成 true。再呼叫 `Play` 會留在那裡；要重播請用 `PlayFromStart`。
 
-## 運作方式
+## 運作方式 🧭
+
+```mermaid
+flowchart TD
+    C["你的程式<br>Play、Stop、Parameter"] --> K["核心，純 C#<br>狀態、權重、淡入淡出、<br>混合、事件"]
+    K -->|"每個片段的<br>權重、速度、<br>跳動後的時間"| Q["Clip Juggler 元件"]
+    Q --> G["Animator 上的<br>PlayableGraph"]
+    G --> V["Unity 在 LateUpdate<br>計算姿勢"]
+```
 
 `Runtime/Core` 是混合器：狀態、權重、淡入淡出、混合和事件，純 C#，沒有 Unity 型別，所以哪裡都能測。
 `Runtime/Unity` 在 Animator 上建一個 PlayableGraph（一個 output、一個根 mixer、每個片段一個 clip
@@ -102,7 +153,7 @@ playable、每個混合一個巢狀 mixer），設成手動更新。第一次呼
 playable，再 evaluate。核心會告訴元件每個片段要設的時間（只在跳躍後）和這一幀的速度，讓 playable 自己的時間在這幀
 結束時剛好等於核心算的時間。跳躍時會設兩次時間，這樣跳躍應該不會被算成根運動（root motion）。沒變的權重和速度不會再送一次。
 
-## 檢查過什麼
+## 檢查過什麼 ✅
 
 | 部分 | 怎麼檢查 | 結果 |
 |---|---|---|
@@ -130,12 +181,26 @@ playable，再 evaluate。核心會告訴元件每個片段要設的時間（只
 - 效能範例，還沒有產生任何數字。
 - Windows 和 macOS。全部只在 Linux 上跑過。
 
-## 這一版沒有的
+## 這一版沒有的 🚫
 
 移除圖層或更換它的 mask、IK、Inspector 或編輯器工具、轉場資產、和現有 Animator Controller 並用、
 存檔，以及 Unity 7 新的動畫 API（`Unity.Animations`）。
 
-## 和其他選擇比較
+## 常見問題 🤔
+
+### ❓ 攻擊播完後再按沒反應
+
+不循環的片段會停在最後一格，`Play` 不會讓它重來，請用 `PlayFromStart`。
+
+### ❓ 角色一直停在換彈的姿勢
+
+片段結束時要對圖層呼叫 `Stop`，寫法見[用法](#用法-)的範例。
+
+### ❓ additive 圖層看起來怪怪的
+
+additive 片段要在匯入設定裡指定 additive reference pose。
+
+## 和其他選擇比較 🧰
 
 - [Animancer](https://kybernetik.itch.io/animancer-pro) 是這類工具裡成熟、知名的一套，功能多很多，也有大量實際使用。
   Animancer Pro 在 itch.io 標價 90 美元；免費的 Lite 版只能在編輯器裡跑。
@@ -144,7 +209,7 @@ playable，再 evaluate。核心會告訴元件每個片段要設的時間（只
 
 ClipJuggle 是新的、小的，也還沒在 Unity 測過。目標是做一個免費、好讀、核心不用 Unity 就能測的選擇。
 
-## 執行檢查
+## 執行檢查 🛠️
 
 需要 .NET 8 SDK 和 Node 20 以上，不需要 Unity。
 
@@ -157,6 +222,6 @@ dotnet run -c Release --project "DotNetTests~/Bench"
 
 要在 Unity 裡跑核心測試，在專案的 `Packages/manifest.json` 加上 `"testables": ["com.jackychenlu.clipjuggle"]`，再開 Test Runner。
 
-## 授權
+## 授權 📝
 
 MIT，見 [LICENSE.md](LICENSE.md)。
