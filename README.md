@@ -1,14 +1,36 @@
-# ClipJuggle
+<div align="center">
 
-Play, cross-fade and blend animation clips on a Unity character from a few lines of C#, with no Animator Controller.
-Free and open source (MIT).
+<h1>ClipJuggle 🤹</h1>
 
-[繁體中文說明](README.zh-TW.md)
+<p align="center">
+  <img src="https://img.shields.io/badge/unity-2021.3%2B-222c37?style=for-the-badge" alt="unity: 2021.3+">
+  <img src="https://img.shields.io/badge/tried%20in%20unity-not%20yet-b3261e?style=for-the-badge" alt="tried in unity: not yet">
+  <img src="https://img.shields.io/badge/garbage%20per%20frame-none%20in%20.NET%20tests-2c7a4b?style=for-the-badge" alt="garbage per frame: none in .NET tests">
+  <img src="https://img.shields.io/badge/license-MIT-30363d?style=for-the-badge" alt="license: MIT">
+</p>
 
-> **This package has never been opened in Unity.** It was written without a Unity editor. The C# compiles against a
-> small stand-in for Unity's API, and its tests run in plain .NET. Nobody has yet seen it animate a character, imported
-> it into a project, or built a player with it. The section [What has been checked](#what-has-been-checked) says
-> exactly what was and wasn't tried. If you try it in Unity, an issue saying what happened, good or bad, helps a lot.
+<h3>English | <a href="README.zh-TW.md">繁體中文</a></h3>
+
+Play, cross-fade and blend animation clips on a Unity character<br>
+from <b>a few lines of C#</b>, with no Animator Controller.
+
+</div>
+
+```mermaid
+flowchart LR
+    I["idle"] --> M["Blend by speed<br>idle, walk, run"]
+    W["walk"] --> M
+    R["run"] --> M
+    M --> F{"Cross-fade<br>0.25 s"}
+    A["attack"] --> F
+    F --> B["Whole body"]
+    L["reload"] --> U["Upper body layer<br>with a mask"]
+    B --> P["The pose<br>of this frame"]
+    U --> P
+```
+
+> [!WARNING]
+> **This package has never been opened in Unity.** It was written without a Unity editor. The C# compiles against a small stand-in for Unity's API, and its tests run in plain .NET. Nobody has yet seen it animate a character, imported it into a project, or built a player with it. That is also why there is no picture of a moving character here. The section [What has been checked](#what-has-been-checked-) says exactly what was and wasn't tried. If you try it in Unity, an issue saying what happened, good or bad, helps a lot.
 
 ```csharp
 using ClipJuggle;
@@ -38,7 +60,17 @@ public class Hero : MonoBehaviour
 }
 ```
 
-## What it does
+## Features 🎯
+
+- [x] **Play and cross-fade** in one call, also when you interrupt a fade halfway
+- [x] **Restart without a snap**, for attacks in quick succession
+- [x] **Blends** by one value (speed) or two (direction), kept in step
+- [x] **Layers** with a mask, such as reload while running, or additive
+- [x] **Events in code**, at any point of a clip and at its end
+- [x] **Speed, reverse and seeking** on every state
+- [x] **No garbage per frame**, in the .NET tests
+
+In detail:
 
 - **Play and cross-fade.** `Play(clip, 0.25f)` fades that clip in and every other one out over 0.25 seconds. All the
   fades end together and the weights keep adding up to the same total, even when you interrupt a fade halfway.
@@ -57,7 +89,15 @@ public class Hero : MonoBehaviour
 - **Speed, reverse and seeking.** Set `Speed` (negative plays backwards), `Time` or `NormalizedTime` on any state.
 - **No garbage per frame.** After warm-up, a frame allocates nothing, in the .NET tests (see below).
 
-## Install
+## Requirements 📦
+
+| You need | For |
+| :-- | :-- |
+| Unity 2021.3 or later | Using the package |
+| A character with an **Animator** | The clips to play. It doesn't need a controller |
+| .NET 8 SDK and Node 20 or later | Only for running the checks, without Unity |
+
+## Install 🚀
 
 In the Package Manager, choose **Add package from git URL** and enter:
 
@@ -65,10 +105,11 @@ In the Package Manager, choose **Add package from git URL** and enter:
 https://github.com/jackychenlu/clipjuggle.git
 ```
 
-Unity 2021.3 or later. Then add a **Clip Juggler** component next to the **Animator** of your character. The
-Animator doesn't need a controller. *This install path hasn't been tried in Unity.*
+Then add a **Clip Juggler** component next to the **Animator** of your character. *This install path hasn't been tried in Unity.*
 
-## How to use it
+The package comes with two samples, **Basic** and **Performance**.
+
+## How to use it 🎮
 
 | Call | What it does |
 |---|---|
@@ -99,7 +140,15 @@ A layer stays until the component is destroyed. Additive clips need an additive 
 A clip that doesn't loop holds its last frame at the end, and `IsFinished` turns true. Calling `Play` on it again
 leaves it there; use `PlayFromStart` to replay it.
 
-## How it works
+## How it works 🧭
+
+```mermaid
+flowchart TD
+    C["Your code<br>Play, Stop, Parameter"] --> K["Core, plain C#<br>states, weights, fades,<br>blends, events"]
+    K -->|"for each clip:<br>weight, speed,<br>time after a jump"| Q["Clip Juggler component"]
+    Q --> G["PlayableGraph<br>on the Animator"]
+    G --> V["Unity evaluates it<br>in LateUpdate"]
+```
 
 `Runtime/Core` holds the mixer: states, weights, fades, blends and events, in plain C# with no Unity types, so it can
 be tested anywhere. `Runtime/Unity` builds a PlayableGraph on the Animator (an output, a root mixer,
@@ -110,7 +159,7 @@ tells the component, for each clip, the time to set (only after a jump) and the 
 playable's own time ends the frame where the core says it should. Jumps set the time twice, so a jump shouldn't
 count as root motion. Unchanged weights and speeds aren't sent again.
 
-## What has been checked
+## What has been checked ✅
 
 | Part | How it was checked | Result |
 |---|---|---|
@@ -139,12 +188,26 @@ Passing against it shows that the component asks for the right things. It doesn'
 - The Performance sample, which has produced no numbers yet.
 - Windows and macOS. Everything ran on Linux.
 
-## Not in this version
+## Not in this version 🚫
 
 Removing a layer or changing its mask, IK, an inspector or editor tools, transition assets, using an existing
 Animator Controller alongside, saving state between sessions, and Unity 7's new animation API (`Unity.Animations`).
 
-## Compared with other options
+## Questions 🤔
+
+### ❓ My attack doesn't start again
+
+A clip that doesn't loop holds its last frame, and `Play` leaves it there. Use `PlayFromStart`.
+
+### ❓ The character stays in the reload pose
+
+Call `Stop` on the layer when the clip ends, as in the example under [How to use it](#how-to-use-it-).
+
+### ❓ An additive layer looks wrong
+
+Additive clips need an additive reference pose in their import settings.
+
+## Compared with other options 🧰
 
 - [Animancer](https://kybernetik.itch.io/animancer-pro) is the mature, well-known library for this, with far more
   features and real-world use. Animancer Pro is listed at 90 US dollars on itch.io; the free Lite version only runs
@@ -156,7 +219,7 @@ Animator Controller alongside, saving state between sessions, and Unity 7's new 
 ClipJuggle is new and small, and untested in Unity. It aims to be a free, readable option whose core you can test
 without Unity.
 
-## Running the checks
+## Running the checks 🛠️
 
 You need the .NET 8 SDK and Node 20 or later. No Unity.
 
@@ -170,6 +233,6 @@ dotnet run -c Release --project "DotNetTests~/Bench"
 To run the core tests inside Unity, add `"testables": ["com.jackychenlu.clipjuggle"]` to your project's
 `Packages/manifest.json` and open the Test Runner.
 
-## License
+## License 📝
 
 MIT. See [LICENSE.md](LICENSE.md).
